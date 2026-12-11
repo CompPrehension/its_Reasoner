@@ -1,5 +1,5 @@
 its_Reasoner - модуль системы, служащий для реализации вычислений по графам мыслительных процессов, построенных с
-помощью [its_DomainModel](https://github.com/Max-Person/its_DomainModel/).
+помощью [its_DomainModel](https://github.com/CompPrehension/its_DomainModel/).
 
 ## Функционал в этом модуле
 
@@ -33,14 +33,14 @@ its_\* как зависимостей в ваших собственных пр
 ```xml
 
 <dependency>
-	<groupId>com.github.Max-Person</groupId>
+	<groupId>com.github.CompPrehension</groupId>
 	<artifactId>its_Reasoner</artifactId>
 	<version>...</version>
 </dependency>
 ```
 
 - В качестве версии JitPack может принимать название ветки, тег (release tag), или хэш коммита. Для данных проектов я
-  рекомендую указывать тег последней версии (см. [tags](https://github.com/Max-Person/its_DomainModel/tags)), чтобы ваш
+  рекомендую указывать тег последней версии (см. [tags](https://github.com/CompPrehension/its_Reasoner/tags)), чтобы ваш
   проект не сломался с обновлением библиотек.
 
 3\. В IntelliJ IDEA надо обновить зависимости Maven (Maven -> Reload All Maven Projects), и все, данный проект настроен

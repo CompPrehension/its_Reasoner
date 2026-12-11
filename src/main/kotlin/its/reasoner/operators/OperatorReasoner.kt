@@ -24,6 +24,7 @@ interface OperatorReasoner : OperatorBehaviour<Any?> {
     override fun process(op: Block): Any?
     override fun process(op: IfThen): Any?
 
+    override fun process(op: ArithmeticExpression): Number
     override fun process(op: Compare): EnumValue
     override fun process(op: CompareWithComparisonOperator): Boolean
 

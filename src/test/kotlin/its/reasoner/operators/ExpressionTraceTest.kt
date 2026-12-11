@@ -59,6 +59,21 @@ class ExpressionTraceTest {
         assertTrue(!literal.isValueAnnotated)
     }
 
+    /** Трасса разности показывает результат и по одному значению каждого операнда в порядке вычисления. */
+    @Test
+    fun differenceRecordsWeightsInEvaluationOrder() {
+        // Arrange.
+        val reasoner = traced()
+
+        // Act.
+        reasoner.evalWithTrace(expression("obj:c.weight - obj:a.weight"))
+        val difference = reasoner.expressionTrace.single()
+
+        // Assert.
+        assertEquals(2, difference.value)
+        assertEquals(listOf(3, 1), difference.children.map { it.value })
+    }
+
     /** Каждое вычисление верхнего уровня добавляет отдельный корень трассы. */
     @Test
     fun eachTopLevelEvaluationAddsRoot() {

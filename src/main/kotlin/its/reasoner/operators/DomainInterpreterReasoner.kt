@@ -8,10 +8,14 @@ import its.model.TypedVariable
 import its.model.definition.*
 import its.model.definition.types.Clazz
 import its.model.definition.types.Comparison
+import its.model.definition.types.DoubleType
 import its.model.definition.types.EnumValue
 import its.model.definition.types.ExpressionType
 import its.model.definition.types.Obj
+import its.model.definition.types.ObjectType
 import its.model.definition.types.OptionalBool
+import its.model.definition.types.Type
+import its.model.expressions.ExpressionContext
 import its.model.expressions.Operator
 import its.model.expressions.literals.Literal
 import its.model.expressions.literals.*
@@ -239,6 +243,47 @@ class DomainInterpreterReasoner private constructor(
         }
         return op.elseExpr?.let { evalWithTrace(it) }
     }
+
+    override fun process(op: ArithmeticExpression): Number {
+        val left = op.left.evalArithmeticOperand()
+        val right = op.right.evalArithmeticOperand()
+        if (left is Int && right is Int) {
+            return try {
+                when (op.operation) {
+                    ArithmeticExpression.Operation.ADD -> Math.addExact(left, right)
+                    ArithmeticExpression.Operation.SUBTRACT -> Math.subtractExact(left, right)
+                }
+            } catch (e: ArithmeticException) {
+                throw ReasoningException("Integer overflow in ${op.description}", e)
+            }
+        }
+        return when (op.operation) {
+            ArithmeticExpression.Operation.ADD -> left.toDouble() + right.toDouble()
+            ArithmeticExpression.Operation.SUBTRACT -> left.toDouble() - right.toDouble()
+        }
+    }
+
+    private fun Operator.evalArithmeticOperand(): Number {
+        val value = evalAs<Number>()
+        if (value !is Int || this is Literal || this is GetPropertyValue ||
+            this is GetRelationshipParamValue || this is ArithmeticExpression) {
+            return value
+        }
+
+        // Составное выражение может выбрать целую ветку при общем типе double.
+        // Фактический класс переменной бывает уже объявленного в дереве, поэтому здесь нужен только тип,
+        // а повторная проверка приведений относительно этого класса отклонила бы корректные ветви.
+        val context = ExpressionContext(
+            variableTypes = varContext.mapValuesTo(mutableMapOf()) { (_, v) -> typeOfContextValue(v) },
+            decisionTreeVariableTypes = situation.decisionTreeVariables.mapValues { (_, v) -> typeOfContextValue(v) },
+        )
+        val resultType = validateAndGet(domain, context).first
+        return if (resultType is DoubleType) value.toDouble() else value
+    }
+
+    private fun typeOfContextValue(value: Any): Type<*> =
+        if (value is Obj) value.findIn(domain)?.let { ObjectType(it.className) } ?: ObjectType.untyped()
+        else Type.of(value)
 
     //---Сравнения---
 

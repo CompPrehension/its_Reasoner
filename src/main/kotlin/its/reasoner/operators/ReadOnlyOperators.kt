@@ -12,6 +12,7 @@ import its.model.expressions.literals.StringLiteral
 import its.model.expressions.literals.VariableLiteral
 import its.model.expressions.operators.AddNewObject
 import its.model.expressions.operators.AddRelationshipLink
+import its.model.expressions.operators.ArithmeticExpression
 import its.model.expressions.operators.AssignDecisionTreeVar
 import its.model.expressions.operators.AssignProperty
 import its.model.expressions.operators.Block
@@ -52,6 +53,7 @@ object ReadOnlyOperators {
     val READ_ONLY: Set<Class<out Operator>> = setOf(
         Block::class.java,
         IfThen::class.java,
+        ArithmeticExpression::class.java,
         Compare::class.java,
         CompareWithComparisonOperator::class.java,
         GetByCondition::class.java,

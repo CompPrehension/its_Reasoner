@@ -42,6 +42,24 @@ class DecisionTreeSolvingTest : DecisionTreeTestBase() {
         assertEquals(BranchResult.ERROR, solve(tree, "X" to "a").result)
     }
 
+    /** Вопрос о разнице в единицу отклоняет предмет, который тяжелее на две единицы. */
+    @Test
+    fun weightExceedsReferenceByExactlyOne() {
+        // Arrange.
+        val tree = """
+            tpg T(A: item, B: item) {
+                ask (A.weight == B.weight + 1) {
+                    true -> { conclude: correct };
+                    false -> { conclude: error };
+                }
+            }
+        """
+
+        // Act & Assert.
+        assertEquals(BranchResult.CORRECT, solve(tree, "A" to "b", "B" to "a").result)
+        assertEquals(BranchResult.ERROR, solve(tree, "A" to "c", "B" to "a").result)
+    }
+
     /** Форма "out ... else": один ответ продолжает ветвь, другой уводит в подветвь. */
     @Test
     fun questionOutElseContinuesBranch() {
