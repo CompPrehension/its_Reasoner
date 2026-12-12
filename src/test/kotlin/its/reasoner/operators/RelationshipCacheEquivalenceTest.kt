@@ -141,6 +141,13 @@ class RelationshipCacheEquivalenceTest {
                     "${relationship.name}: ${subj.name} -> ${objects?.map { it.name }}"
                 )
                 assertEquals(expected.getOrNull(), actual.getOrNull(), "${relationship.name}: ${subj.name} -> ${objects?.map { it.name }}")
+                if (expected.isSuccess) {
+                    assertEquals(
+                        expected.getOrThrow().isNotEmpty(),
+                        RelationshipUtils.hasRelationshipLink(subj, relationship, objects, cache = cache),
+                        "${relationship.name}: ${subj.name} -> ${objects?.map { it.name }}"
+                    )
+                }
                 checked++
             }
         }

@@ -357,11 +357,7 @@ class ReasonCommand : Callable<Int> {
             model.validate(debug)
             model = selectTag(model, tag)
             baseDomain = model.domainModel
-            val specificDomain = domainLoqiFile.bufferedReader().use(DomainLoqiBuilder::buildDomain)
-            val situationDomain = baseDomain.copy().apply {
-                addMerge(specificDomain)
-                validateAndThrow()
-            }
+            val situationDomain = domainLoqiFile.bufferedReader().use { DomainLoqiBuilder.buildSituation(baseDomain, it) }
 
             decisionTree = if (treeName.isEmpty()) model.decisionTree else model.decisionTree(treeName)
             situation = LearningSituation(situationDomain, solvingContext = model)

@@ -21,7 +21,7 @@ class ReadOnlyEvaluationCache(private val domainModel: DomainModel) {
      */
     class LinearScale internal constructor(
         private val chainIndexes: Map<ObjectDef, Int>,
-        private val positions: Map<ObjectDef, Int>,
+        internal val positions: Map<ObjectDef, Int>,
         private val chains: List<List<ObjectDef>>,
         private val forwardLinks: Map<ObjectDef, RelationshipLinkStatement>,
     ) {
@@ -48,6 +48,13 @@ class ReadOnlyEvaluationCache(private val domainModel: DomainModel) {
     private val forwardLinks = HashMap<RelationshipRef, Map<ObjectDef, RelationshipLinkStatement?>>()
     private val linearScales = HashMap<RelationshipRef, LinearScale?>()
     private val operatorEntries = IdentityHashMap<Operator, OperatorEntry>()
+    private val positionsByClass = HashMap<String, Map<String, Int>>()
+
+    /** Позиции объектов в порядке обхода класса, включая экземпляры подклассов. */
+    internal fun objectPositions(className: String): Map<String, Int> = positionsByClass.getOrPut(className) {
+        val objects = domainModel.objects.objectsAssignableTo(className)
+        objects.indices.associateBy { objects[it].name }
+    }
 
     /**
      * Данные, накопленные для одного подвыражения: упомянутые в нём переменные и мемоизированные результаты

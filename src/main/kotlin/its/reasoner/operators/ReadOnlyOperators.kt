@@ -34,6 +34,7 @@ import its.model.expressions.operators.IfThen
 import its.model.expressions.operators.LogicalAnd
 import its.model.expressions.operators.LogicalNot
 import its.model.expressions.operators.LogicalOr
+import its.model.expressions.operators.RegexSearch
 import its.model.expressions.operators.RemoveRelationshipLink
 
 /**
@@ -54,6 +55,7 @@ object ReadOnlyOperators {
         Block::class.java,
         IfThen::class.java,
         ArithmeticExpression::class.java,
+        RegexSearch::class.java,
         Compare::class.java,
         CompareWithComparisonOperator::class.java,
         GetByCondition::class.java,

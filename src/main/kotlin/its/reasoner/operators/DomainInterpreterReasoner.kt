@@ -155,7 +155,7 @@ class DomainInterpreterReasoner private constructor(
      * Если кэш ещё не создан, а [op] не изменяет состояние вычисления,
      * кэш создаётся на время этого вычисления и отбрасывается по его завершении.
      */
-    private fun <T> evaluating(op: Operator, body: () -> T): T {
+    private inline fun <T> evaluating(op: Operator, body: () -> T): T {
         val scope = evaluationScope
         //Литералам кэш не нужен - не создаём его ради них
         if (!scope.useCache || scope.cache != null || op is Literal || !ReadOnlyOperators.isReadOnly(op)) {
@@ -300,6 +300,8 @@ class DomainInterpreterReasoner private constructor(
 
     //---Сравнения---
 
+    override fun process(op: RegexSearch): Boolean = op.regex.containsMatchIn(op.text.evalAs<String>())
+
     override fun process(op: Compare): EnumValue {
         val valA = op.firstExpr.evalAs<Number>().toDouble()
         val valB = op.secondExpr.evalAs<Number>().toDouble()
@@ -385,14 +387,14 @@ class DomainInterpreterReasoner private constructor(
         return obj.getPropertyValue(op.propertyName, paramsValuesMap)
     }
 
-    override fun process(op: GetByRelationship): Obj {
+    override fun process(op: GetByRelationship): Obj = memoized(op) {
         val subj = op.subjectExpr.evalAsRequiredObjDef { "get relationship '${op.relationshipName}'" }
         val relationship = subj.findRelationshipDef(op.relationshipName)!!
 
         val relationshipParams = relationship.effectiveParams
         val paramsValues = evalParamsToMap(op.paramsValues, relationshipParams)
 
-        return RelationshipUtils.findSingleRelationshipLinkOrThrow(
+        RelationshipUtils.findSingleRelationshipLinkOrThrow(
             subj,
             relationship,
             objects = null,
@@ -502,14 +504,16 @@ class DomainInterpreterReasoner private constructor(
 
         val objects = op.objectExprs.map { it.evalAsRequiredObjDef { "check relationship '${op.relationshipName}'" } }
 
-        val classList = ArrayList<ClassDef>(relationship.objectClasses.size + 1)
-        classList.add(relationship.subjectClass)
-        classList.addAll(relationship.objectClasses)
+        val subjectClass = relationship.subjectClass
+        val objectClasses = relationship.objectClasses
+        if (subj.isInstanceOf(subjectClass) && objects.indices.all { objects[it].isInstanceOf(objectClasses[it]) }) {
+            return RelationshipUtils.hasRelationshipLink(subj, relationship, objects, paramsValues, cache)
+        }
 
         val projList = ArrayList<List<ObjectDef>>(objects.size + 1)
-        projList.add(subj.getProjection(classList[0]))
+        projList.add(subj.getProjection(subjectClass))
         objects.forEachIndexed { index, obj ->
-            projList.add(obj.getProjection(classList[index + 1]))
+            projList.add(obj.getProjection(objectClasses[index]))
         }
 
         return allCombinationsMatch(projList) { objComb ->
@@ -837,12 +841,60 @@ class DomainInterpreterReasoner private constructor(
         }
 
         val objects = domain.objects.objectsAssignableTo(asVar.className)
+        if (objects.isEmpty()) return emptyList()
+        if (condition is CheckRelationship && !expressionTraceState.enabled) {
+            selectLinkedObjects(condition, asVar, objects)?.let { return it }
+        }
         val scope = IterationScope()
         val result = ArrayList<Obj>()
         for (obj in objects) {
             if (obj.fitsConditionTraced(condition, asVar.varName, scope)) result.add(obj.reference)
         }
         return result
+    }
+
+    /** Для условия source=>relation($candidate) и обратной записи достаточно прочитать связи источника один раз. */
+    private fun selectLinkedObjects(
+        condition: CheckRelationship,
+        variable: TypedVariable,
+        candidates: List<ObjectDef>,
+    ): List<Obj>? {
+        val cache = cache ?: return null
+        val source = condition.subjectExpr as? ReferenceLiteral ?: return null
+        val target = condition.objectExprs.singleOrNull() as? ReferenceLiteral ?: return null
+        if (condition.paramsValues.getExprList().isNotEmpty()) return null
+
+        val sourceIsCandidate = source.isVariable(variable.varName)
+        val targetIsCandidate = target.isVariable(variable.varName)
+        if (sourceIsCandidate == targetIsCandidate) return null
+
+        val subject: ObjectDef
+        val relation: RelationshipDef
+        if (targetIsCandidate) {
+            subject = source.evalAsRequiredObjDef { "check relationship '${condition.relationshipName}'" }
+            relation = subject.findRelationshipDef(condition.relationshipName) ?: return null
+        } else {
+            // Например, $token=>belongsTo($element) равносильно $element=>has($token) без проекций.
+            val candidateClass = domain.classes.get(variable.className) ?: return null
+            val inverse = candidateClass.findRelationshipDef(condition.relationshipName) ?: return null
+            relation = RelationshipUtils.findOppositeBase(inverse) ?: return null
+            subject = target.evalAsRequiredObjDef { "check relationship '${condition.relationshipName}'" }
+            if (!subject.isInstanceOf(relation.subjectClass)) return null
+        }
+
+        if (relation.kind !is BaseRelationshipKind || relation.objectClassNames.singleOrNull() != variable.className)
+            return null
+
+        // Порядок задаётся моделью, а несколько связей с разными параметрами могут вести к одному объекту.
+        val positions = cache.objectPositions(variable.className)
+        val targets = sortedSetOf<Int>()
+        for (link in subject.relationshipLinks) {
+            checkpoint(condition)
+            if (link.relationshipName == relation.name) {
+                positions[link.objectNames.single()]?.let { targets.add(it) }
+            }
+        }
+        return targets.map { candidates[it].reference }
     }
 
     private fun Operator.isVariable(varName: String): Boolean {

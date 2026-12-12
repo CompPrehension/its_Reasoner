@@ -70,7 +70,21 @@ object RelationshipUtils {
             return hasBaseRelationshipLink(subj, relationship, objects, paramsValues)
         }
 
+        // Если известны оба конца обратной связи, можно сразу проверить исходное отношение.
+        if (objects?.size == 1) {
+            val base = findOppositeBase(relationship)
+            if (base != null) {
+                return hasBaseRelationshipLink(objects.single(), base, listOf(subj), paramsValues)
+            }
+        }
+
         return matchingRelationshipLinks(subj, relationship, objects, paramsValues, cache).any()
+    }
+
+    internal fun findOppositeBase(relationship: RelationshipDef): RelationshipDef? {
+        val kind = relationship.kind as? DependantRelationshipKind ?: return null
+        if (kind.type != DependantRelationshipKind.Type.OPPOSITE) return null
+        return relationship.baseRelationship?.takeIf { it.kind is BaseRelationshipKind }
     }
 
     /**
@@ -135,7 +149,7 @@ object RelationshipUtils {
             if (!linearScale.areOnSameChain(objectsInLineage)) {
                 return listOf()
             }
-            indexes = objectsInLineage.associateWith { linearScale.positionOf(it) }
+            indexes = linearScale.positions
             linkAt = { position -> linearScale.linkFrom(subj, position) }
         } else {
             val lineage = getRelationshipLineage(rootRelationship, objectsInLineage, cache)
@@ -150,19 +164,18 @@ object RelationshipUtils {
             if (objectsInLineage.any { it !in lineageIndexes }) {
                 return listOf()
             }
-            indexes = objectsInLineage.associateWith { obj -> lineageIndexes.getValue(obj) }
+            indexes = lineageIndexes
             linkAt = { position -> lineage[position].link }
         }
 
         if (doesScalarLinkExist(subj, objects, dependencySignature, indexes)) {
-            val indexList = objectsInLineage.map { indexes[it]!! }
             val linkIndex: Int
             if (dependencySignature.isOpposite && (rootRelationship.kind as BaseRelationshipKind).scaleType == ScaleType.Linear) {
                 //Т.к. в линейных шкалах все симметрично, то для противоположных отношений берем минимальную связь
-                linkIndex = indexList.min()
+                linkIndex = objectsInLineage.minOf { indexes.getValue(it) }
             } else {
                 //Во всех остальных случаях берем максимальную связь, т.е. указывающую на самый верхний объект
-                linkIndex = indexList.max() - 1 //вычитаем 1 из максимума, т.к. на него указывает предыдущая связь
+                linkIndex = objectsInLineage.maxOf { indexes.getValue(it) } - 1 //вычитаем 1 из максимума, т.к. на него указывает предыдущая связь
             }
 
             val paramsValues = linkAt(linkIndex)!!.paramsValues
@@ -276,7 +289,7 @@ object RelationshipUtils {
      * Имена объектов для сравнения без учета порядка - пустое множество, если порядок важен или объекты не заданы
      */
     private fun unorderedObjectNamesOf(relationship: RelationshipDef, objects: List<ObjectDef>?): Set<String> {
-        return if (!objects.isNullOrEmpty() && relationship.isUnordered) {
+        return if (objects != null && objects.size > 1 && relationship.isUnordered) {
             objects.mapTo(HashSet(objects.size)) { it.name }
         } else {
             emptySet()

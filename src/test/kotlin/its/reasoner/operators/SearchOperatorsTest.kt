@@ -2,6 +2,7 @@ package its.reasoner.operators
 
 import its.model.TypedVariable
 import its.reasoner.AmbiguousObjectException
+import its.reasoner.ReasonerFixtures
 import its.reasoner.ReasonerFixtures.expression
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,6 +11,94 @@ import kotlin.test.assertNull
 class SearchOperatorsTest : OperatorTestBase() {
 
     override fun variables() = mapOf("X" to "c")
+
+    /** Две связи с разными параметрами дают один объект, порядок определяется моделью. */
+    @Test
+    fun relatedItemsKeepModelOrderAndAppearOnce() {
+        // Arrange.
+        val domain = ReasonerFixtures.domain("""
+            class Item {
+                rel likes<strength: int>(Item);
+                rel likedBy(Item) : opposite to likes;
+            }
+            class Book : Item
+            obj reader : Item { likes<1>(second); likes<2>(first); likes<3>(second); }
+            obj first : Book
+            obj second : Item
+        """)
+        val reasoner = DomainInterpreterReasoner(ReasonerFixtures.situation(domain))
+        val item = TypedVariable("Item", "candidate")
+
+        // Act.
+        val all = reasoner.getObjectsByCondition(expression($$"obj:reader=>likes($candidate)"), item)
+        val inverse = reasoner.getObjectsByCondition(expression($$"$candidate=>likedBy(obj:reader)"), item)
+        val strong = reasoner.getObjectsByCondition(expression($$"obj:reader=>likes<3>($candidate)"), item)
+        val inverseStrong = reasoner.getObjectsByCondition(expression($$"$candidate=>likedBy<3>(obj:reader)"), item)
+
+        // Assert.
+        assertEquals(objects("first", "second"), all)
+        assertEquals(objects("first", "second"), inverse)
+        assertEquals(objects("second"), strong)
+        assertEquals(objects("second"), inverseStrong)
+    }
+
+    /** При поиске общих признаков каждый товар проверяется по своим связям. */
+    @Test
+    fun findProductsSharingAFeature() {
+        // Arrange.
+        val products = ReasonerFixtures.domain("""
+            class Feature
+            class Product { rel feature(Feature); }
+            obj a : Feature
+            obj b : Feature
+            obj original : Product { feature(b); }
+            obj unrelated : Product { feature(a); }
+            obj similar : Product { feature(a); feature(b); }
+        """)
+        val reasoner = DomainInterpreterReasoner(ReasonerFixtures.situation(products))
+        val matches = expression($$"""
+            $p != obj:original and forAny Feature f [ $p=>feature($f) ] { obj:original=>feature($f) }
+        """)
+
+        // Act.
+        val similar = reasoner.getObjectsByCondition(matches, TypedVariable("Product", "p"))
+
+        // Assert.
+        assertEquals(objects("similar"), similar)
+    }
+
+    /** Поиск по части названия товара учитывает регистр и находит совпадения внутри слова. */
+    @Test
+    fun findProductsByLabelFragment() {
+        // Arrange.
+        val products = ReasonerFixtures.domain("""
+            class Product { obj prop label: string; }
+            obj Product462: Product { label = "overapprehensively dales ventless"; }
+            obj Product578: Product { label = "skidooed finales noisemaker"; }
+            obj Product623: Product { label = "cogitations centralest recasting"; }
+            obj Product990: Product { label = "unwed convalescents"; }
+            obj other: Product { label = "Ales"; }
+        """)
+        val reasoner = DomainInterpreterReasoner(ReasonerFixtures.situation(products))
+        val condition = expression($$"""text:regex($product.label, "ales")""")
+
+        // Act.
+        val matches = reasoner.getObjectsByCondition(condition, TypedVariable("Product", "product"))
+
+        // Assert.
+        assertEquals(objects("Product462", "Product578", "Product623", "Product990"), matches)
+    }
+
+    /** Границы слова в шаблоне исключают совпадение внутри другого слова. */
+    @Test
+    fun searchForWholeWord() {
+        // Arrange.
+        val condition = expression($$"""text:regex($label, "\\bales\\b")""")
+
+        // Act & Assert.
+        assertEquals(true, eval(condition, mapOf("label" to "two ales")))
+        assertEquals(false, eval(condition, mapOf("label" to "two dales")))
+    }
 
     /** Поиск возвращает единственный подходящий объект. */
     @Test
