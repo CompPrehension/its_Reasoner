@@ -355,7 +355,8 @@ class ReasonCommand : Callable<Int> {
                 includeDebugMeta = debug,
             )
             model.validate(debug)
-            baseDomain = resolveBaseDomain(model, tag)
+            model = selectTag(model, tag)
+            baseDomain = model.domainModel
             val specificDomain = domainLoqiFile.bufferedReader().use(DomainLoqiBuilder::buildDomain)
             val situationDomain = baseDomain.copy().apply {
                 addMerge(specificDomain)
@@ -545,24 +546,24 @@ private fun buildExpressionQuerySituation(
         DomainSolvingModel.BuildMethod.LOQI,
         includeDebugMeta = debug,
     )
-    val baseDomain = resolveBaseDomain(model, tag)
-    val situationDomain = baseDomain.copy().apply {
+    val selectedModel = selectTag(model, tag)
+    val situationDomain = selectedModel.domainModel.copy().apply {
         addMerge(specificDomain)
         validateAndThrow()
     }
-    return LearningSituation(situationDomain, solvingContext = model)
+    return LearningSituation(situationDomain, solvingContext = selectedModel)
 }
 
-private fun resolveBaseDomain(model: DomainSolvingModel, tag: String?): DomainModel {
+private fun selectTag(model: DomainSolvingModel, tag: String?): DomainSolvingModel {
     if (tag == null) {
-        return model.domainModel
+        return model
     }
 
     require(model.tagsData.containsKey(tag)) {
         val knownTags = model.tagsData.keys.sorted().ifEmpty { listOf("<none>") }.joinToString(", ")
         "Tag '$tag' not found. Known tags: $knownTags"
     }
-    return model.getMergedTagDomain(tag)
+    return model.forTag(tag)
 }
 
 private fun isJsonlRequested(args: Array<String>): Boolean =

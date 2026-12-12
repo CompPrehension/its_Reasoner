@@ -1,9 +1,12 @@
 package its.reasoner.nodes
 
+import its.model.DomainSolvingModel
 import its.model.nodes.BranchResult
 import its.model.nodes.BranchResultNode
 import its.model.nodes.FindActionNode
 import its.model.nodes.QuestionNode
+import its.reasoner.LearningSituation
+import its.reasoner.ReasonerFixtures
 import its.reasoner.nodes.DecisionTreeReasoner.Companion.correctNext
 import its.reasoner.nodes.DecisionTreeReasoner.Companion.execute
 import its.reasoner.nodes.DecisionTreeReasoner.Companion.getAnswer
@@ -46,6 +49,49 @@ class LinkNodeApiTest : DecisionTreeTestBase() {
         assertEquals(true, found)
         assertEquals(obj("b"), situation.decisionTreeVariables["Y"])
         assertEquals(true, sold)
+    }
+
+    /** При пошаговом решении тип цены известен до привязки объекта и после проверки второго дерева. */
+    @Test
+    fun priceKeepsItsDeclaredTypeAcrossTrees() {
+        // Arrange.
+        val prices = tree("""
+            tpg Prices(Y: item) {
+                ask (true ? 1 : Y.price) { 1.0 -> { conclude: correct } }
+            }
+        """)
+        val model = DomainSolvingModel(domain(), emptyMap(), mapOf("prices" to prices, "other" to tree)).validate()
+        val situation = LearningSituation(model).copyForEvaluation()
+        val price = prices.mainBranch.start as QuestionNode
+
+        // Act.
+        val answer = price.getAnswer(situation)
+
+        // Assert.
+        assertEquals(1.0, answer)
+    }
+
+    /** Проверка того же дерева с целыми ценами не меняет вещественную сумму в уже подготовленной ситуации. */
+    @Test
+    fun individualTreeKeepsPriceTypeAcrossDomains() {
+        // Arrange.
+        val prices = tree("""
+            tpg Prices(Y: item) {
+                ask ((true ? 2147483647 : Y.price) + 1 == 2147483648.0) { true -> { conclude: correct } }
+            }
+        """)
+        val fractional = domain()
+        val results = prices.validateAndGet(fractional)
+        results.throwAll()
+        val situation = LearningSituation(fractional, results.expressionTypes)
+        val price = prices.mainBranch.start as QuestionNode
+
+        // Act.
+        prices.validate(ReasonerFixtures.domain("class item { obj prop price: int; }"))
+        val answer = price.getAnswer(situation.copyForEvaluation())
+
+        // Assert.
+        assertEquals(true, answer)
     }
 
     /** Следующий узел выбирается по вычисленному ответу. */

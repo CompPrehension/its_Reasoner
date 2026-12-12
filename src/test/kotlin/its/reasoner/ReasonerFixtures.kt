@@ -112,7 +112,7 @@ object ReasonerFixtures {
     }
 
     fun LearningSituation.copy(): LearningSituation {
-        return LearningSituation(domainModel.copy(), decisionTreeVariables.toMutableMap(), solvingContext)
+        return copyForEvaluation()
     }
 
     fun dump(domain: DomainModel): String {

@@ -11,6 +11,7 @@ import its.model.definition.types.Comparison
 import its.model.definition.types.DoubleType
 import its.model.definition.types.EnumValue
 import its.model.definition.types.ExpressionType
+import its.model.definition.types.IntegerType
 import its.model.definition.types.Obj
 import its.model.definition.types.ObjectType
 import its.model.definition.types.OptionalBool
@@ -21,6 +22,7 @@ import its.model.expressions.literals.Literal
 import its.model.expressions.literals.*
 import its.model.expressions.operators.*
 import its.model.expressions.utils.ParamsValuesExprList
+import its.model.nodes.DecisionTreeElement
 import its.reasoner.*
 import its.reasoner.procedures.ProcedureImpl
 import its.reasoner.utils.DomainUtils
@@ -48,13 +50,18 @@ class DomainInterpreterReasoner private constructor(
         useEvaluationCache: Boolean = true,
     ) : this(
         situation, varContext, blockPrevious, ExpressionTraceState(collectExpressionTrace), control,
-        EvaluationScope(useEvaluationCache)
+        EvaluationScope(useEvaluationCache, null)
+    )
+
+    internal constructor(situation: LearningSituation, options: ReasoningOptions, source: DecisionTreeElement?) : this(
+        situation, emptyMap(), null, ExpressionTraceState(options.collectExpressionTrace), options.control,
+        EvaluationScope(options.useEvaluationCache, source)
     )
 
     /**
      * Состояние текущего вычисления, общее для ризонера и его копий с другим контекстом переменных.
      */
-    private class EvaluationScope(val useCache: Boolean) {
+    private class EvaluationScope(val useCache: Boolean, val source: DecisionTreeElement?) {
         var cache: ReadOnlyEvaluationCache? = null
     }
 
@@ -234,19 +241,47 @@ class DomainInterpreterReasoner private constructor(
     }
 
     override fun process(op: IfThen): Any? {
-        val isConditionSatisfied = op.conditionExpr.evalAsBoolean()
-        if (isConditionSatisfied) {
-            val thenVal = evalWithTrace(op.thenExpr)
-            if (op.elseExpr != null)
-                return thenVal
+        val condition = op.conditionExpr.evalAsBoolean()
+        val alternative = op.elseExpr
+        if (alternative == null) {
+            if (condition) evalWithTrace(op.thenExpr)
             return null
         }
-        return op.elseExpr?.let { evalWithTrace(it) }
+        val value = evalWithTrace(if (condition) op.thenExpr else alternative)
+        if (value !is Int) return value
+        return when (situation.expressionTypes[op]) {
+            is DoubleType -> value.toDouble()
+            is IntegerType -> value
+            null -> if (returnsDouble(if (condition) alternative else op.thenExpr)) value.toDouble() else value
+        }
     }
 
+    // У отдельно вычисляемого выражения может не быть результатов проверки дерева.
+    private fun returnsDouble(other: Operator): Boolean {
+        if (other is ValueLiteral<*, *>) return other is DoubleLiteral
+        if (other is VariableLiteral) return varContext[other.name] is Double
+
+        // Составное выражение может выбрать целую ветку при общем типе double.
+        // Фактический класс переменной бывает уже объявленного в дереве, поэтому здесь нужен только тип,
+        // а повторная проверка приведений относительно этого класса отклонила бы корректные ветви.
+        val treeTypes = situation.decisionTreeVariables.mapValuesTo(mutableMapOf()) { (_, v) -> typeOfContextValue(v) }
+        evaluationScope.source?.decisionTree?.implicitVariables?.forEach {
+            treeTypes[it.variable.varName] = ObjectType(it.variable.className)
+        }
+        val context = ExpressionContext(
+            variableTypes = varContext.mapValuesTo(mutableMapOf()) { (_, v) -> typeOfContextValue(v) },
+            decisionTreeVariableTypes = treeTypes,
+        )
+        return other.validateAndGet(domain, context).first is DoubleType
+    }
+
+    private fun typeOfContextValue(value: Any): Type<*> =
+        if (value is Obj) value.findIn(domain)?.let { ObjectType(it.className) } ?: ObjectType.untyped()
+        else Type.of(value)
+
     override fun process(op: ArithmeticExpression): Number {
-        val left = op.left.evalArithmeticOperand()
-        val right = op.right.evalArithmeticOperand()
+        val left = op.left.evalAs<Number>()
+        val right = op.right.evalAs<Number>()
         if (left is Int && right is Int) {
             return try {
                 when (op.operation) {
@@ -262,28 +297,6 @@ class DomainInterpreterReasoner private constructor(
             ArithmeticExpression.Operation.SUBTRACT -> left.toDouble() - right.toDouble()
         }
     }
-
-    private fun Operator.evalArithmeticOperand(): Number {
-        val value = evalAs<Number>()
-        if (value !is Int || this is Literal || this is GetPropertyValue ||
-            this is GetRelationshipParamValue || this is ArithmeticExpression) {
-            return value
-        }
-
-        // Составное выражение может выбрать целую ветку при общем типе double.
-        // Фактический класс переменной бывает уже объявленного в дереве, поэтому здесь нужен только тип,
-        // а повторная проверка приведений относительно этого класса отклонила бы корректные ветви.
-        val context = ExpressionContext(
-            variableTypes = varContext.mapValuesTo(mutableMapOf()) { (_, v) -> typeOfContextValue(v) },
-            decisionTreeVariableTypes = situation.decisionTreeVariables.mapValues { (_, v) -> typeOfContextValue(v) },
-        )
-        val resultType = validateAndGet(domain, context).first
-        return if (resultType is DoubleType) value.toDouble() else value
-    }
-
-    private fun typeOfContextValue(value: Any): Type<*> =
-        if (value is Obj) value.findIn(domain)?.let { ObjectType(it.className) } ?: ObjectType.untyped()
-        else Type.of(value)
 
     //---Сравнения---
 

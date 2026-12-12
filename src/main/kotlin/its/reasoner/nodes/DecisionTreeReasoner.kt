@@ -24,12 +24,16 @@ import its.reasoner.utils.appendNodeMetadata
  * Описывается как поведение узлов дерева решений, выдающее ответ на конкретный узел
  * @param situation текущая ситуация, описывающая задачу (изменяется ризонером)
  */
-class DecisionTreeReasoner(
+class DecisionTreeReasoner private constructor(
     val situation: LearningSituation,
-    private val options: ReasoningOptions = ReasoningOptions.DEFAULT,
+    private val options: ReasoningOptions,
+    source: DecisionTreeElement?,
 ) : LinkNodeBehaviour<DecisionTreeTraceElement<*, *>> {
 
-    private val exprReasoner = OperatorReasoner.defaultReasoner(situation, options)
+    constructor(situation: LearningSituation, options: ReasoningOptions = ReasoningOptions.DEFAULT) :
+        this(situation, options, null)
+
+    private val exprReasoner = OperatorReasoner.defaultReasoner(situation, options, source)
     private fun <T> Operator.evalAs(): T = evalAs(exprReasoner)
     private fun checkpoint(location: Any? = null) = options.control.checkpoint(location)
 
@@ -240,7 +244,7 @@ class DecisionTreeReasoner(
         ): DecisionTreeTraceElement<T, *> {
             options.control.checkpoint(this)
             return use(
-                DecisionTreeReasoner(situation, options)
+                DecisionTreeReasoner(situation, options, this)
             ) as DecisionTreeTraceElement<T, *>
         }
 
@@ -325,7 +329,7 @@ class DecisionTreeReasoner(
                 var redirectedTrace: DecisionTreeTrace? = null
                 if (curr is BranchResultRedirectingNode) {
                     val impl = ProcedureImpl.implFor(situation, curr.call)
-                    val nestedReasoner = OperatorReasoner.defaultReasoner(situation, options)
+                    val nestedReasoner = OperatorReasoner.defaultReasoner(situation, options, curr)
                     val evaluatedArgs = curr.call.arguments.map { it.evalAs<Any>(nestedReasoner) }
                     impl.call(evaluatedArgs)
                     redirectedTrace = (impl as SubinterpreterImplFeatures).getResultingTrace()!!;
@@ -337,7 +341,7 @@ class DecisionTreeReasoner(
                 require(curr is BranchResultNode) {
                     curr.appendNodeMetadata("The final node of the branch '$this' somehow wasn't a BranchResultNode (Reasoner error)")
                 }
-                curr.actionExpr?.use(OperatorReasoner.defaultReasoner(situation, options))
+                curr.actionExpr?.use(OperatorReasoner.defaultReasoner(situation, options, curr))
                 if (redirectedTrace != null) {
                     traceElements.add(
                         RedirectedBranchResultDecisionTreeTraceElement(
@@ -394,10 +398,7 @@ class DecisionTreeReasoner(
                 implicitVariables.forEach {
                     options.control.checkpoint(it)
                     if (!situation.decisionTreeVariables.containsKey(it.variable.varName)) {
-                        DecisionTreeReasoner(
-                            situation,
-                            options,
-                        ).process(it)
+                        DecisionTreeReasoner(situation, options, this).process(it)
                     }
                 }
                 failedNode = null

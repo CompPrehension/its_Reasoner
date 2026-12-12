@@ -1,5 +1,6 @@
 package its.reasoner.operators
 
+import its.reasoner.ReasonerFixtures.expression
 import its.reasoner.UnknownVariableException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,8 +29,20 @@ class ControlFlowOperatorsTest : OperatorTestBase() {
     @Test
     fun ternaryEvaluatesOnlyChosenBranch() {
         assertEquals(1, eval($$"true ? 1 : $undefined"))
+        assertEquals(1, eval("true ? 1 : obj:a.weight<1>"))
         assertEquals(2, eval($$"false ? $undefined : 2"))
         evalFails<UnknownVariableException>($$"false ? 1 : $undefined")
+    }
+
+    /** Одно условное выражение даёт вещественный или целый результат в зависимости от типа цены. */
+    @Test
+    fun conditionalPriceUsesNumericTypeOfCurrentContext() {
+        // Arrange.
+        val price = expression($$"true ? 1 : $price")
+
+        // Act & Assert.
+        assertEquals(1.0, eval(price, mapOf("price" to 2.5)))
+        assertEquals(1, eval(price, mapOf("price" to 2)))
     }
 
     /** Тернарный оператор правоассоциативен: вложенные условия читаются как цепочка. */

@@ -43,7 +43,6 @@ private fun executeSubinterpreter(
     args: List<Any?>,
     sourceNode: ProcedureCallNode? = null
 ): SubinterpreterExecutionResult {
-    val domain = situation.domainModel.copy()
     val solvingContext = requireNotNull(situation.solvingContext) {
         sourceNode?.appendNodeMetadata("Subinterpreters are disabled. Provide solvingContext to LearningSituation to enable this feature")
             ?: "Subinterpreters are disabled. Provide solvingContext to LearningSituation to enable this feature"
@@ -70,7 +69,7 @@ private fun executeSubinterpreter(
         }
         variables[variable.varName] = arg
     }
-    val newSituation = LearningSituation(domain, variables, solvingContext)
+    val newSituation = situation.copyForEvaluation(variables)
     val result = tree.solve(newSituation)
     val branchException = result.resultingBranchResultException()
     if (branchException != null) {

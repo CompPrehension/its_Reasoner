@@ -8,6 +8,7 @@ import its.model.expressions.Operator
 import its.model.expressions.literals.*
 import its.model.expressions.operators.*
 import its.model.expressions.visitors.OperatorBehaviour
+import its.model.nodes.DecisionTreeElement
 import its.reasoner.LearningSituation
 import its.reasoner.ReasoningControl
 import its.reasoner.ReasoningOptions
@@ -77,12 +78,13 @@ interface OperatorReasoner : OperatorBehaviour<Any?> {
         fun defaultReasoner(
             situation: LearningSituation,
             options: ReasoningOptions = ReasoningOptions.DEFAULT,
-        ) = DomainInterpreterReasoner(
-            situation = situation,
-            collectExpressionTrace = options.collectExpressionTrace,
-            control = options.control,
-            useEvaluationCache = options.useEvaluationCache,
-        )
+        ) = defaultReasoner(situation, options, null)
+
+        internal fun defaultReasoner(
+            situation: LearningSituation,
+            options: ReasoningOptions,
+            source: DecisionTreeElement?,
+        ) = DomainInterpreterReasoner(situation, options, source)
 
         @JvmStatic
         fun defaultReasoner(

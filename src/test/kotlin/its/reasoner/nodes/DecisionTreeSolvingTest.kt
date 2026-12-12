@@ -1,9 +1,12 @@
 package its.reasoner.nodes
 
+import its.model.DomainSolvingModel
+import its.model.definition.DomainModel
 import its.model.nodes.BranchResult
 import its.model.nodes.BranchResultNode
 import its.model.nodes.FindActionNode
 import its.model.nodes.QuestionNode
+import its.reasoner.LearningSituation
 import its.reasoner.ReasonerFixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -58,6 +61,74 @@ class DecisionTreeSolvingTest : DecisionTreeTestBase() {
         // Act & Assert.
         assertEquals(BranchResult.CORRECT, solve(tree, "A" to "b", "B" to "a").result)
         assertEquals(BranchResult.ERROR, solve(tree, "A" to "c", "B" to "a").result)
+    }
+
+    /** Сумма остаётся вещественной, даже если предмет из невыбранной ветви не найден. */
+    @Test
+    fun missingItemInUnselectedBranchKeepsSumDouble() {
+        // Arrange.
+        val tree = """
+            tpg T(Y: item = find item i { false }) {
+                ask ((true ? 2147483647 : Y.price) + 1 == 2147483648.0) {
+                    true -> { conclude: correct };
+                    false -> { conclude: error };
+                }
+            }
+        """
+
+        // Act.
+        val solved = solve(tree)
+
+        // Assert.
+        assertEquals(BranchResult.CORRECT, solved.result)
+    }
+
+    /** Целая ветвь условного выражения выбирает исход с вещественным ключом. */
+    @Test
+    fun integerAlternativeSelectsDoubleOutcome() {
+        // Arrange.
+        val tree = tree("""
+            tpg T() {
+                ask (true ? 1 : 2.5) {
+                    1.0 -> { conclude: correct };
+                    2.5 -> { conclude: error };
+                }
+            }
+        """)
+        val domain = domain()
+        val results = tree.validateAndGet(domain)
+        results.throwAll()
+        val situation = LearningSituation(domain, results.expressionTypes)
+
+        // Act.
+        val solved = solve(tree, situation)
+
+        // Assert.
+        assertEquals(BranchResult.CORRECT, solved.result)
+    }
+
+    /** Одно дерево записывает цену по умолчанию в числовом типе выбранной модели. */
+    @Test
+    fun defaultPriceUsesTypeOfSelectedTag() {
+        // Arrange.
+        val tree = tree("""
+            tpg T(Y: item = find item i { false }) {
+                conclude: correct with (obj:a.price = (true ? 1 : Y.price))
+            }
+        """)
+        val tags = mapOf(
+            "whole" to ReasonerFixtures.domain("class item { obj prop price: int; } obj a: item { price = 3; }"),
+            "fractional" to ReasonerFixtures.domain("class item { obj prop price: double; } obj a: item { price = 3.5; }"),
+        )
+        val model = DomainSolvingModel(DomainModel(), tags, mapOf("" to tree)).validate()
+
+        // Act.
+        val whole = solve(tree, LearningSituation(model.forTag("whole")))
+        val fractional = solve(tree, LearningSituation(model.forTag("fractional")))
+
+        // Assert.
+        assertEquals(1, whole.model.objects.get("a")!!.getPropertyValue("price"))
+        assertEquals(1.0, fractional.model.objects.get("a")!!.getPropertyValue("price"))
     }
 
     /** Форма "out ... else": один ответ продолжает ветвь, другой уводит в подветвь. */
